@@ -1,0 +1,79 @@
+workflows:
+  bo1z-ios-arm64-build:
+    name: "BO1 Zombies iOS - ARM64 Stability Build & Tests (Fase 10)"
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      vars:
+        XCODE_PROJECT: "BO1ZombiesiOS.xcodeproj"
+        XCODE_SCHEME: "BO1ZombiesiOS"
+        TARGET_ARCH: "arm64"
+        SDK: "iphoneos"
+        CONFIGURATION: "Debug"
+      xcode: latest
+    scripts:
+      - name: "1. Instalar Ferramentas de Build (CMake e Ninja)"
+        script: |
+          echo "Verificando dependencias do sistema macOS..."
+          brew install cmake ninja || true
+          cmake --version
+          clang --version
+          plutil -lint bo1z-ios/ios_app/Info.plist
+
+      - name: "2. Compilar e Executar Suite Completa de Testes (Fases 2-10)"
+        script: |
+          cd bo1z-ios
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON
+          cmake --build build -j4
+          ./build/test_ptr32_abi
+          ./build/test_memory_low4gb
+          ./build/test_hunk_allocator
+          ./build/test_fastfile_loader
+          ./build/test_metal_pipeline
+          ./build/test_entity_system
+          ./build/test_gamestate_events
+          ./build/test_zones_spawner
+          ./build/test_assets_weapons_metal
+          ./build/test_fastfile_v2_integrity
+          ./build/test_assets_textures_models_map
+          ./build/test_gameplay_integration
+          ./build/test_ios_stability_audit
+          ./build/phase7_integrated_runtime
+          ./build/phase8_integrated_runtime
+          ./build/phase9_playable_demo
+
+      - name: "3. Compilar Motor C++ para arm64-apple-ios"
+        script: |
+          cd bo1z-ios
+          cmake -B build-ios \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_SYSROOT=$(xcrun --sdk iphoneos --show-sdk-path) \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTS=OFF
+          cmake --build build-ios -j4
+          file build-ios/libbo1z_engine.a
+
+      - name: "4. Gerar Projeto Xcode e Empacotar IPA de Desenvolvimento"
+        script: |
+          cd bo1z-ios
+          ./build/bo1_device_validation_harness
+          chmod +x scripts/package_ipa.sh
+          ./scripts/package_ipa.sh
+
+      - name: "5. Coletar Artefatos de Build (.ipa e .a)"
+        script: |
+          mkdir -p $CM_BUILD_DIR/output
+          cp bo1z-ios/BO1ZombiesiOS-dev.ipa $CM_BUILD_DIR/output/
+          cp bo1z-ios/build-ios/libbo1z_engine.a $CM_BUILD_DIR/output/
+          cp -r bo1z-ios/include $CM_BUILD_DIR/output/headers
+
+    artifacts:
+      - output/*.ipa
+      - output/*.a
+      - bo1z-ios/BO1ZombiesiOS-dev.ipa
+    publishing:
+      scripts:
+        - name: "Notificacao de Conclusao"
+          script: |
+            echo "Compilacao ARM64 e suite de testes (Fase 10) concluidas com sucesso!"
